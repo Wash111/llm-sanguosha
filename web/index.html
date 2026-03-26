@@ -1,0 +1,581 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>LLM 三国杀</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+:root{
+  --bg:#0a0e14;--surface:#131922;--border:#1e2a3a;
+  --gold:#d4a853;--gold-dim:#8a6d2b;--red:#e74c3c;--green:#2ecc71;
+  --text:#e0e0e0;--text-dim:#6b7280;--text-bright:#fff;
+  --blue:#3b82f6;--purple:#8b5cf6;
+}
+html,body{height:100%;font-family:'Noto Sans SC','PingFang SC',system-ui,sans-serif;background:var(--bg);color:var(--text);overflow:hidden}
+
+/* Layout */
+.app{display:flex;flex-direction:column;height:100vh}
+.header{display:flex;align-items:center;justify-content:space-between;padding:8px 20px;background:linear-gradient(135deg,#1a1100,#0a0e14);border-bottom:1px solid var(--border);flex-shrink:0}
+.header h1{font-size:18px;color:var(--gold);letter-spacing:4px;font-weight:700}
+.controls{display:flex;gap:8px;align-items:center}
+.controls label{font-size:12px;color:var(--text-dim)}
+.controls input[type=number]{width:60px;background:var(--surface);border:1px solid var(--border);color:var(--text);padding:4px 6px;border-radius:4px;font-size:12px}
+.btn{padding:6px 16px;border:1px solid var(--gold-dim);background:linear-gradient(135deg,#2a1f00,#1a1100);color:var(--gold);border-radius:4px;cursor:pointer;font-size:12px;font-weight:600;transition:all .2s}
+.btn:hover{background:linear-gradient(135deg,#3a2f00,#2a1f00);border-color:var(--gold)}
+.btn:disabled{opacity:.4;cursor:not-allowed}
+.btn.primary{background:linear-gradient(135deg,#8a6d2b,#6b5520);color:#fff}
+.btn.llm{background:linear-gradient(135deg,#1e40af,#1e3a5f);border-color:var(--blue);color:#93c5fd}
+.btn.llm:hover{background:linear-gradient(135deg,#2563eb,#1e40af)}
+.status-dot{width:8px;height:8px;border-radius:50%;display:inline-block;margin-right:4px}
+.status-dot.idle{background:#6b7280}
+.status-dot.running{background:#22c55e;animation:blink 1s infinite}
+@keyframes blink{0%,100%{opacity:1}50%{opacity:.3}}
+.status-text{font-size:11px;color:var(--text-dim)}
+
+.main-area{flex:1;display:flex;position:relative;overflow:hidden}
+
+/* Table */
+.table{flex:1;position:relative;display:flex;align-items:center;justify-content:center}
+.table-bg{position:absolute;inset:0;background:radial-gradient(ellipse at center,#1a2332 0%,#0a0e14 70%);border:2px solid var(--border);border-radius:50%;margin:40px;opacity:.5}
+
+/* Player Slots (5人圆桌) */
+.player-slot{position:absolute;width:210px;transition:all .3s}
+.player-slot[data-pos="bottom"]{bottom:16px;left:50%;transform:translateX(-50%)}
+.player-slot[data-pos="bottom-right"]{bottom:25%;right:5%}
+.player-slot[data-pos="top-right"]{top:12%;right:12%}
+.player-slot[data-pos="top-left"]{top:12%;left:12%}
+.player-slot[data-pos="bottom-left"]{bottom:25%;left:5%}
+
+/* Player Card */
+.player-card{background:var(--surface);border:2px solid var(--border);border-radius:10px;padding:10px;position:relative;transition:all .3s}
+.player-card.active{border-color:var(--gold);box-shadow:0 0 20px rgba(212,168,83,.3)}
+.player-card.dead{opacity:.35;filter:grayscale(.8)}
+.player-card.highlighted{animation:pulse .5s ease-in-out}
+.player-card.thinking{border-color:var(--blue);box-shadow:0 0 20px rgba(59,130,246,.3)}
+@keyframes pulse{0%,100%{transform:scale(1)}50%{transform:scale(1.05)}}
+
+.player-header{display:flex;align-items:center;gap:8px;margin-bottom:6px}
+.hero-avatar{width:40px;height:40px;border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:22px;font-weight:700;background:linear-gradient(135deg,#2a1f00,#1a1100);border:1px solid var(--gold-dim);flex-shrink:0}
+.hero-info{flex:1;min-width:0}
+.hero-name{font-size:14px;font-weight:700;color:var(--text-bright)}
+.hero-skill{font-size:10px;color:var(--text-dim)}
+.seat-badge{font-size:10px;color:var(--text-dim);position:absolute;top:4px;right:8px}
+.identity-badge{display:inline-block;padding:1px 6px;border-radius:3px;font-size:10px;font-weight:600;margin-left:4px}
+.identity-badge.主公{background:#8b2252;color:#ffb6c1}
+.identity-badge.忠臣{background:#1a5276;color:#85c1e9}
+.identity-badge.反贼{background:#1e8449;color:#82e0aa}
+.identity-badge.内奸{background:#7d3c98;color:#d2b4de}
+.identity-badge.未知{background:#34495e;color:#95a5a6}
+
+.hp-bar{display:flex;gap:3px;margin:4px 0}
+.hp-dot{width:14px;height:14px;border-radius:50%;border:1px solid #5a2020;transition:all .3s}
+.hp-dot.full{background:linear-gradient(135deg,#ff6b6b,#ee5a24);border-color:#ff6b6b;box-shadow:0 0 4px rgba(255,107,107,.4)}
+.hp-dot.empty{background:#2a1a1a}
+
+.hand-area{display:flex;gap:2px;flex-wrap:wrap;margin-top:4px;min-height:22px}
+.mini-card{width:18px;height:24px;border-radius:2px;border:1px solid #444;font-size:7px;display:flex;align-items:center;justify-content:center;font-weight:700;transition:all .2s}
+.mini-card.basic{background:#7c2d12;border-color:#b45309;color:#fbbf24}
+.mini-card.trick{background:#1e3a5f;border-color:#2563eb;color:#93c5fd}
+.mini-card.equipment{background:#14532d;border-color:#16a34a;color:#86efac}
+
+.equip-area{display:flex;gap:3px;margin-top:3px;flex-wrap:wrap}
+.equip-tag{font-size:9px;padding:1px 4px;background:#14532d;border:1px solid #16a34a;color:#86efac;border-radius:3px}
+
+/* Side Panel */
+.side-panel{width:320px;background:var(--surface);border-left:1px solid var(--border);display:flex;flex-direction:column;flex-shrink:0}
+.panel-header{padding:10px 14px;border-bottom:1px solid var(--border);font-size:13px;font-weight:600;color:var(--gold);display:flex;align-items:center;justify-content:space-between}
+.event-list{flex:1;overflow-y:auto;padding:6px;scrollbar-width:thin;scrollbar-color:#1e2a3a transparent}
+.event-list::-webkit-scrollbar{width:4px}
+.event-list::-webkit-scrollbar-thumb{background:#1e2a3a;border-radius:2px}
+
+.event-item{padding:6px 8px;border-radius:6px;margin-bottom:3px;font-size:11px;line-height:1.5;border-left:3px solid transparent;transition:all .2s;cursor:pointer}
+.event-item:hover{background:rgba(255,255,255,.03)}
+.event-item.current{background:rgba(212,168,83,.08);border-left-color:var(--gold)}
+.event-item .turn-tag{font-size:9px;color:var(--gold-dim);margin-right:4px}
+.event-item.damage .event-text{color:var(--red)}
+.event-item.player_die .event-text{color:#ff6b6b;font-weight:600}
+.event-item.game_over .event-text,.event-item.game_summary .event-text{color:var(--gold);font-weight:700}
+
+/* Playback Bar */
+.playback-bar{display:flex;align-items:center;gap:10px;padding:8px 16px;background:var(--surface);border-top:1px solid var(--border);flex-shrink:0}
+.progress-wrap{flex:1;height:6px;background:#1e2a3a;border-radius:3px;cursor:pointer;position:relative}
+.progress-fill{height:100%;background:linear-gradient(90deg,var(--gold-dim),var(--gold));border-radius:3px;transition:width .1s}
+.progress-marker{position:absolute;top:-3px;width:12px;height:12px;background:var(--gold);border-radius:50%;border:2px solid var(--bg);transform:translateX(-50%);pointer-events:none;transition:left .1s}
+.time-label{font-size:11px;color:var(--text-dim);min-width:60px;text-align:center}
+.play-btn{width:32px;height:32px;border-radius:50%;border:1px solid var(--gold-dim);background:var(--surface);color:var(--gold);display:flex;align-items:center;justify-content:center;cursor:pointer;font-size:14px;transition:all .2s}
+.play-btn:hover{background:var(--gold-dim);color:#fff}
+.speed-btn{font-size:10px;padding:2px 8px;border:1px solid var(--border);background:transparent;color:var(--text-dim);border-radius:3px;cursor:pointer}
+.speed-btn.active{border-color:var(--gold-dim);color:var(--gold)}
+
+/* Action Overlay */
+.action-overlay{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);pointer-events:none;z-index:100}
+.action-toast{background:rgba(0,0,0,.85);border:1px solid var(--gold-dim);border-radius:8px;padding:10px 20px;color:var(--gold);font-size:16px;font-weight:700;text-align:center;animation:fadeInOut 1.8s ease-in-out forwards;white-space:nowrap}
+@keyframes fadeInOut{0%{opacity:0;transform:translateY(10px)}15%{opacity:1;transform:translateY(0)}75%{opacity:1}100%{opacity:0;transform:translateY(-10px)}}
+
+.damage-float{position:absolute;pointer-events:none;z-index:200;font-size:28px;font-weight:900;color:var(--red);text-shadow:0 0 10px rgba(231,76,60,.6);animation:floatUp 1s ease-out forwards}
+@keyframes floatUp{0%{opacity:1;transform:translateY(0) scale(1.3)}100%{opacity:0;transform:translateY(-40px) scale(.8)}}
+
+/* Result Overlay */
+.result-overlay{position:fixed;inset:0;background:rgba(0,0,0,.7);z-index:500;display:flex;align-items:center;justify-content:center;animation:fadeIn .3s}
+@keyframes fadeIn{from{opacity:0}to{opacity:1}}
+.result-card{background:linear-gradient(135deg,#1a1100,#0a0e14);border:2px solid var(--gold);border-radius:16px;padding:30px 50px;text-align:center;animation:scaleIn .4s ease-out}
+@keyframes scaleIn{from{transform:scale(.8);opacity:0}to{transform:scale(1);opacity:1}}
+.result-card h2{font-size:24px;color:var(--gold);margin-bottom:8px}
+.result-card .turns{font-size:13px;color:var(--text-dim);margin-bottom:16px}
+.result-card .players-final{text-align:left;font-size:12px;line-height:2}
+.status-alive{color:var(--green)}
+.status-dead{color:var(--red)}
+
+/* Thinking Bubble */
+.think-bubble{position:absolute;bottom:100%;left:50%;transform:translateX(-50%);background:rgba(30,64,175,.9);border:1px solid var(--blue);border-radius:8px;padding:6px 10px;font-size:10px;color:#93c5fd;max-width:220px;line-height:1.4;z-index:50;animation:bubbleIn .3s ease-out;white-space:normal;word-break:break-all;pointer-events:none;margin-bottom:4px}
+.think-bubble::after{content:'';position:absolute;top:100%;left:50%;transform:translateX(-50%);border:6px solid transparent;border-top-color:var(--blue)}
+@keyframes bubbleIn{from{opacity:0;transform:translateX(-50%) translateY(5px)}to{opacity:1;transform:translateX(-50%) translateY(0)}}
+
+.event-item.thinking{border-left-color:var(--blue)}
+.event-item.thinking .event-text{color:#93c5fd;font-style:italic}
+.reasoning-text{font-size:10px;color:#93c5fd;margin-top:2px;padding-left:8px;border-left:2px solid rgba(59,130,246,.3);line-height:1.4}
+</style>
+</head>
+<body>
+<div class="app" id="app">
+  <div class="header">
+    <h1>⚔️ LLM 三国杀</h1>
+    <div class="controls">
+      <span class="status-dot idle" id="statusDot"></span>
+      <span class="status-text" id="statusText">就绪</span>
+      <label>种子</label>
+      <input type="number" id="seedInput" placeholder="随机" value="42">
+      <button class="btn" id="replayBtn" onclick="startReplay()">🎲 快速回放</button>
+      <button class="btn llm" id="llmBtn" onclick="startLLM()">🤖 LLM 对战</button>
+    </div>
+  </div>
+
+  <div class="main-area">
+    <div class="table" id="table">
+      <div class="table-bg"></div>
+      <div class="action-overlay" id="actionOverlay"></div>
+      <div class="player-slot" data-pos="bottom" id="slot-0"></div>
+      <div class="player-slot" data-pos="bottom-right" id="slot-1"></div>
+      <div class="player-slot" data-pos="top-right" id="slot-2"></div>
+      <div class="player-slot" data-pos="top-left" id="slot-3"></div>
+      <div class="player-slot" data-pos="bottom-left" id="slot-4"></div>
+    </div>
+    <div class="side-panel">
+      <div class="panel-header">
+        <span>📜 对局事件</span>
+        <span id="eventCounter" style="font-size:10px;color:var(--text-dim)"></span>
+      </div>
+      <div class="event-list" id="eventList">
+        <div style="padding:40px;text-align:center;color:var(--text-dim);font-size:13px" id="emptyHint">
+          <div style="font-size:32px;margin-bottom:12px">⚔️</div>
+          <div>点击「🤖 LLM 对战」开始实时对战</div>
+          <div style="margin-top:4px;font-size:11px">或「🎲 快速回放」查看随机AI对局</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="playback-bar" id="playbackBar">
+    <button class="play-btn" id="playBtn" onclick="togglePlay()">▶</button>
+    <button class="play-btn" onclick="stepBack()" style="font-size:10px">⏮</button>
+    <button class="play-btn" onclick="stepForward()" style="font-size:10px">⏭</button>
+    <div class="progress-wrap" id="progressWrap" onclick="seekTo(event)">
+      <div class="progress-fill" id="progressFill"></div>
+      <div class="progress-marker" id="progressMarker"></div>
+    </div>
+    <span class="time-label" id="timeLabel">0 / 0</span>
+    <button class="speed-btn active" data-speed="1" onclick="setSpeed(1,this)">1×</button>
+    <button class="speed-btn" data-speed="2" onclick="setSpeed(2,this)">2×</button>
+    <button class="speed-btn" data-speed="5" onclick="setSpeed(5,this)">5×</button>
+    <button class="speed-btn" data-speed="10" onclick="setSpeed(10,this)">10×</button>
+  </div>
+</div>
+
+<script>
+// ============================================================
+// State
+// ============================================================
+let events = [];
+let currentIdx = -1;
+let playing = false;
+let playTimer = null;
+let speed = 1;
+let mode = 'idle'; // idle | replay | llm
+let sseSource = null;
+let gameResult = null;
+
+const HERO_EMOJI = {
+  '曹操':'🦅','刘备':'🐉','孙权':'🦁','关羽':'⚔️','张飞':'🔥',
+  '赵云':'🛡️','诸葛亮':'🌟','司马懿':'🧠','甄姬':'🌸','吕布':'👹'
+};
+
+function setStatus(state, text) {
+  const dot = document.getElementById('statusDot');
+  const txt = document.getElementById('statusText');
+  dot.className = 'status-dot ' + state;
+  txt.textContent = text;
+}
+
+function setButtons(enabled) {
+  document.getElementById('replayBtn').disabled = !enabled;
+  document.getElementById('llmBtn').disabled = !enabled;
+}
+
+// ============================================================
+// Mode: Quick Replay (Random AI)
+// ============================================================
+async function startReplay() {
+  cleanup();
+  mode = 'replay';
+  setStatus('running', '随机AI对局中...');
+  setButtons(false);
+
+  const seed = document.getElementById('seedInput').value;
+  try {
+    const res = await fetch(`/api/game${seed ? '?seed='+seed : ''}`);
+    const data = await res.json();
+    events = data.events;
+    gameResult = data;
+    currentIdx = -1;
+    renderEventList();
+    renderPlayers(events[0]?.snapshot);
+    updateProgress();
+    setStatus('idle', `回放模式 · ${events.length}个事件`);
+    togglePlay();
+  } catch(e) {
+    setStatus('idle', '对局失败: ' + e.message);
+  } finally {
+    setButtons(true);
+  }
+}
+
+// ============================================================
+// Mode: LLM Real-time
+// ============================================================
+function startLLM() {
+  cleanup();
+  mode = 'llm';
+  events = [];
+  currentIdx = -1;
+  gameResult = null;
+  setStatus('running', 'LLM 对战中...');
+  setButtons(false);
+  document.getElementById('eventList').innerHTML = '';
+  updateProgress();
+
+  const seed = document.getElementById('seedInput').value;
+  const url = `/api/game/stream${seed ? '?seed='+seed : ''}`;
+
+  sseSource = new EventSource(url);
+
+  sseSource.onmessage = function(e) {
+    const evt = JSON.parse(e.data);
+    handleLiveEvent(evt);
+  };
+
+  sseSource.addEventListener('done', function() {
+    sseSource.close();
+    sseSource = null;
+    setStatus('idle', `对战结束 · ${events.length}个事件`);
+    setButtons(true);
+    mode = 'replay'; // 切换到回放模式，可以拖拽进度条
+  });
+
+  sseSource.addEventListener('error', function() {
+    // SSE 会自动重连，但如果是真的结束就不处理
+    if (sseSource?.readyState === EventSource.CLOSED) {
+      setStatus('idle', '连接已关闭');
+      setButtons(true);
+    }
+  });
+}
+
+function handleLiveEvent(evt) {
+  if (evt.type === 'error') {
+    setStatus('idle', '❌ ' + evt.message);
+    setButtons(true);
+    return;
+  }
+
+  if (evt.type === 'game_summary') {
+    gameResult = evt;
+    showResult();
+    return;
+  }
+
+  // 添加事件
+  events.push(evt);
+  currentIdx = events.length - 1;
+
+  // 追加事件到列表
+  appendEventItem(evt, currentIdx);
+
+  // 实时更新玩家状态
+  if (evt.snapshot) renderPlayers(evt.snapshot);
+
+  // 高亮当前事件
+  document.querySelectorAll('.event-item').forEach((el, i) => el.classList.toggle('current', i === currentIdx));
+  const curEl = document.querySelector('.event-item.current');
+  curEl?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+
+  // 高亮当前玩家
+  document.querySelectorAll('.player-card').forEach(el => el.classList.remove('active','thinking'));
+  if (evt.seat !== undefined) {
+    const card = document.querySelector(`#slot-${evt.seat} .player-card`);
+    card?.classList.add('active');
+  }
+
+  // 动画
+  showActionToast(evt);
+  if (evt.type === 'damage') showDamageFloat(evt);
+
+  updateProgress();
+  setStatus('running', `LLM 对战中 · 回合${evt.turn} · ${events.length}个事件`);
+}
+
+// ============================================================
+// Replay Controls
+// ============================================================
+function togglePlay() {
+  if (mode === 'llm') return; // LLM 模式不用手动播放
+  playing = !playing;
+  document.getElementById('playBtn').textContent = playing ? '⏸' : '▶';
+  if (playing) scheduleNext();
+  else clearTimeout(playTimer);
+}
+
+function scheduleNext() {
+  if (!playing || currentIdx >= events.length - 1) {
+    playing = false;
+    document.getElementById('playBtn').textContent = '▶';
+    return;
+  }
+  playTimer = setTimeout(() => { stepForward(); scheduleNext(); }, Math.max(50, 600 / speed));
+}
+
+function stepForward() {
+  if (currentIdx < events.length - 1) { currentIdx++; applyEvent(currentIdx); }
+}
+
+function stepBack() {
+  if (currentIdx > 0) { currentIdx--; applyEvent(currentIdx); }
+}
+
+function seekTo(e) {
+  if (!events.length) return;
+  const rect = e.currentTarget.getBoundingClientRect();
+  const pct = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+  currentIdx = Math.round(pct * (events.length - 1));
+  applyEvent(currentIdx);
+}
+
+function setSpeed(s, el) {
+  speed = s;
+  document.querySelectorAll('.speed-btn').forEach(b => b.classList.toggle('active', +b.dataset.speed === s));
+}
+
+function applyEvent(idx) {
+  const evt = events[idx];
+  if (!evt) return;
+  if (evt.snapshot) renderPlayers(evt.snapshot);
+  document.querySelectorAll('.event-item').forEach((el, i) => el.classList.toggle('current', i === idx));
+  document.querySelector('.event-item.current')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  document.querySelectorAll('.player-card').forEach(el => el.classList.remove('active','highlighted'));
+  if (evt.seat !== undefined) document.querySelector(`#slot-${evt.seat} .player-card`)?.classList.add('active');
+  showActionToast(evt);
+  if (evt.type === 'damage') showDamageFloat(evt);
+  if (evt.type === 'game_over') showResult();
+  updateProgress();
+}
+
+function updateProgress() {
+  const total = events.length || 1;
+  const pct = events.length ? ((currentIdx + 1) / total * 100) : 0;
+  document.getElementById('progressFill').style.width = pct + '%';
+  document.getElementById('progressMarker').style.left = pct + '%';
+  document.getElementById('timeLabel').textContent = `${Math.max(0, currentIdx + 1)} / ${events.length}`;
+  document.getElementById('eventCounter').textContent = events.length ? `共${events.length}个事件` : '';
+}
+
+function cleanup() {
+  playing = false;
+  clearTimeout(playTimer);
+  if (sseSource) { sseSource.close(); sseSource = null; }
+  document.getElementById('playBtn').textContent = '▶';
+  document.querySelectorAll('.result-overlay').forEach(el => el.remove());
+}
+
+// ============================================================
+// Render Players
+// ============================================================
+function renderPlayers(snapshot) {
+  if (!snapshot) return;
+  snapshot.forEach(p => {
+    const slot = document.getElementById(`slot-${p.seat}`);
+    const emoji = HERO_EMOJI[p.hero] || '🎭';
+    const identity = p.identity_revealed ? p.identity : '未知';
+    let hpDots = '';
+    for (let i = 0; i < p.max_hp; i++) hpDots += `<div class="hp-dot ${i < p.hp ? 'full' : 'empty'}"></div>`;
+
+    let handCards = '';
+    if (p.hand?.length > 0) {
+      p.hand.forEach(c => {
+        let type = 'basic';
+        if (['决斗','南蛮入侵','万箭齐发','无中生有','过河拆桥','无懈可击'].includes(c.name)) type = 'trick';
+        if (['诸葛连弩','青龙偃月刀','八卦阵','+1马','-1马'].includes(c.name)) type = 'equipment';
+        handCards += `<div class="mini-card ${type}" title="${c.name} ${c.suit}${c.number}">${c.suit}</div>`;
+      });
+    }
+
+    let equips = '';
+    for (const [, eq] of Object.entries(p.equipment)) {
+      if (eq) equips += `<span class="equip-tag">${eq.name}</span>`;
+    }
+
+    slot.innerHTML = `
+      <div class="player-card ${p.alive ? '' : 'dead'}" id="pcard-${p.seat}">
+        <span class="seat-badge">P${p.seat}</span>
+        <div class="player-header">
+          <div class="hero-avatar">${emoji}</div>
+          <div class="hero-info">
+            <div class="hero-name">${p.hero}<span class="identity-badge ${identity}">${identity}</span></div>
+            <div class="hero-skill">${p.alive ? (p.hp+'/'+p.max_hp+' HP') : '💀 阵亡'}</div>
+          </div>
+        </div>
+        <div class="hp-bar">${hpDots}</div>
+        <div class="hand-area">${handCards || '<span style="font-size:10px;color:var(--text-dim)">无手牌</span>'}</div>
+        ${equips ? '<div class="equip-area">' + equips + '</div>' : ''}
+      </div>`;
+  });
+}
+
+// ============================================================
+// Event List Rendering
+// ============================================================
+function renderEventList() {
+  const list = document.getElementById('eventList');
+  list.innerHTML = '';
+  events.forEach((evt, i) => appendEventItem(evt, i));
+}
+
+function appendEventItem(evt, idx) {
+  const list = document.getElementById('eventList');
+  const hint = document.getElementById('emptyHint');
+  if (hint) hint.remove();
+
+  const div = document.createElement('div');
+  div.className = `event-item ${evt.type}`;
+  div.onclick = () => { currentIdx = idx; applyEvent(idx); };
+
+  const turnTag = `<span class="turn-tag">T${evt.turn}</span>`;
+  let text = formatEvent(evt);
+  let extra = '';
+
+  // thinking 事件显示推理内容
+  if (evt.type === 'thinking' && evt.reasoning) {
+    const r = evt.reasoning.length > 150 ? evt.reasoning.slice(0, 150) + '...' : evt.reasoning;
+    extra = `<div class="reasoning-text">${r}</div>`;
+  }
+
+  div.innerHTML = `${turnTag}<span class="event-text">${text}</span>${extra}`;
+  list.appendChild(div);
+}
+
+function formatEvent(evt) {
+  switch (evt.type) {
+    case 'game_setup': return '🎴 游戏开始！' + (evt.players||[]).map(p=>`${p.hero}(${p.identity})`).join(' / ');
+    case 'turn_start': return `📍 第${evt.turn}回合 — P${evt.seat} ${evt.hero}`;
+    case 'draw_cards': return `P${evt.seat} 摸牌: ${(evt.cards||[]).map(c=>c.name).join(', ')}`;
+    case 'play_card': {
+      let s = `P${evt.seat} 出牌「${evt.card}」`;
+      if (evt.target_seat != null) s += ` → P${evt.target_seat} ${evt.target_hero}`;
+      return s;
+    }
+    case 'thinking': return `💭 P${evt.seat} ${evt.hero} 思考...`;
+    case 'respond': return `P${evt.seat} 响应「${evt.card}」`;
+    case 'nullify': return `P${evt.seat} 无懈可击！抵消${evt.trick_card}`;
+    case 'damage': return `💥 P${evt.target_seat} 受到${evt.amount}点伤害 (HP:${evt.target_hp}/${evt.target_max_hp})`;
+    case 'peach_save': return `🍑 P${evt.saver_seat} 用桃救了 P${evt.dying_seat}`;
+    case 'player_die': return `💀 P${evt.seat} ${evt.hero}(${evt.identity}) 阵亡！`;
+    case 'game_over': return `🏆 ${evt.winner_text}`;
+    case 'game_summary': return `🏆 ${evt.winner_text}`;
+    case 'error': return `❌ ${evt.message}`;
+    default: return evt.type;
+  }
+}
+
+// ============================================================
+// Animations
+// ============================================================
+function showActionToast(evt) {
+  const overlay = document.getElementById('actionOverlay');
+  let msg = '';
+  switch (evt.type) {
+    case 'play_card': msg = `${evt.card} ${evt.card_suit||''}${evt.card_number||''}`; if (evt.target_hero) msg += ` → ${evt.target_hero}`; break;
+    case 'damage': msg = `💥 -${evt.amount} HP`; break;
+    case 'player_die': msg = `💀 ${evt.hero} 阵亡`; break;
+    case 'game_over': msg = `🏆 ${evt.winner_text}`; break;
+    case 'nullify': msg = `🚫 无懈可击！`; break;
+    case 'peach_save': msg = `🍑 桃！`; break;
+    case 'thinking': break; // 不在中央显示
+    default: return;
+  }
+  if (msg) overlay.innerHTML = `<div class="action-toast">${msg}</div>`;
+
+  // thinking 事件：在玩家卡片上方显示思考气泡
+  if (evt.type === 'thinking' && evt.reasoning) {
+    showThinkBubble(evt.seat, evt.reasoning);
+  }
+}
+
+function showThinkBubble(seat, reasoning) {
+  // 清除旧的
+  document.querySelectorAll('.think-bubble').forEach(el => el.remove());
+
+  const slot = document.getElementById(`slot-${seat}`);
+  if (!slot) return;
+  const card = slot.querySelector('.player-card');
+  if (!card) return;
+  card.classList.add('thinking');
+
+  const bubble = document.createElement('div');
+  bubble.className = 'think-bubble';
+  const text = reasoning.length > 100 ? reasoning.slice(0, 100) + '...' : reasoning;
+  bubble.textContent = `💭 ${text}`;
+  card.style.position = 'relative';
+  card.appendChild(bubble);
+
+  setTimeout(() => {
+    bubble.remove();
+    card.classList.remove('thinking');
+  }, 4000);
+}
+
+function showDamageFloat(evt) {
+  const slot = document.getElementById(`slot-${evt.target_seat}`);
+  if (!slot) return;
+  const f = document.createElement('div');
+  f.className = 'damage-float';
+  f.style.cssText = 'left:50%;top:0';
+  f.textContent = `-${evt.amount}`;
+  slot.appendChild(f);
+  setTimeout(() => f.remove(), 1000);
+}
+
+function showResult() {
+  const data = gameResult;
+  if (!data) return;
+  const overlay = document.createElement('div');
+  overlay.className = 'result-overlay';
+  overlay.onclick = () => overlay.remove();
+  const pl = (data.players||[]).map(p => {
+    const cls = p.alive ? 'status-alive' : 'status-dead';
+    return `<div>P${p.seat} ${p.hero} (${p.identity}) — <span class="${cls}">${p.alive?'存活':'阵亡'}</span> HP:${p.hp}/${p.max_hp}</div>`;
+  }).join('');
+  overlay.innerHTML = `<div class="result-card"><h2>🏆 ${data.winner_text}</h2><div class="turns">共 ${data.total_turns} 回合</div><div class="players-final">${pl}</div><div style="margin-top:16px;font-size:11px;color:var(--text-dim)">点击关闭</div></div>`;
+  document.body.appendChild(overlay);
+}
+</script>
+</body>
+</html>

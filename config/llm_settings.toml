@@ -1,0 +1,26 @@
+[llm]
+default_model = "google/gemini-2.5-flash-preview"
+temperature = 0.7
+max_tokens = 2048
+
+[seats]
+# 5个座位的模型配置，未指定则使用 default_model
+# seat_0 = 主公
+# seat_1 = 忠臣
+# seat_2 = 反贼
+# seat_3 = 反贼
+# seat_4 = 内奸
+[seats.seat_0]
+model = "google/gemini-2.5-flash-preview"
+
+[seats.seat_1]
+model = "google/gemini-2.5-flash-preview"
+
+[seats.seat_2]
+model = "google/gemini-2.5-flash-preview"
+
+[seats.seat_3]
+model = "google/gemini-2.5-flash-preview"
+
+[seats.seat_4]
+model = "google/gemini-2.5-flash-preview"

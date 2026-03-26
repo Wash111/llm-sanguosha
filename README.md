@@ -121,8 +121,6 @@ llm-sanguosha/
 
 ## 💡 灵感来源
 
-本项目灵感来自 [LLM 三国志大赛](https://km.woa.com/group/29321/articles/show/625021)（作者 slothwu），但我们做的是三国杀（卡牌），不是三国志（策略）。
-
 核心思路：从传统 benchmark 的 **PVE 刷分** 转变为 **PVP 竞技对抗**，测试 LLM 在：
 - 🧠 推理能力（身份推断）
 - 🎭 伪装能力（内奸演技）
